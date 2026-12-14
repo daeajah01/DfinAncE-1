@@ -1,0 +1,90 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Prepare Capacitor project
+        run: |
+          mkdir -p www assets
+          if [ -f index.html ]; then cp index.html www/index.html; fi
+          cat << 'EOF' > package.json
+          {
+            "name": "dfinance",
+            "version": "1.0.0",
+            "dependencies": {
+              "@capacitor/android": "^6.2.0",
+              "@capacitor/core": "^6.2.0"
+            },
+            "devDependencies": {
+              "@capacitor/assets": "^3.0.5",
+              "@capacitor/cli": "^6.2.0"
+            }
+          }
+          EOF
+          cat << 'EOF' > capacitor.config.json
+          {
+            "appId": "com.daeajah01.dfinance",
+            "appName": "DfinAncE",
+            "webDir": "www",
+            "android": {
+              "backgroundColor": "#080c13"
+            }
+          }
+          EOF
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Generate app icon from index.html
+        run: |
+          python3 -m pip install pillow
+          python3 - << 'EOF'
+          import re, base64, io
+          from PIL import Image
+          with open("www/index.html", "r", encoding="utf-8") as f:
+              m = re.search(r'data:image/webp;base64,([^"]+)', f.read())
+          raw = base64.b64decode(m.group(1))
+          im = Image.open(io.BytesIO(raw)).convert("RGBA").resize((1024, 1024), Image.Resampling.LANCZOS)
+          im.save("assets/icon.png", format="PNG")
+          im.save("assets/icon-only.png", format="PNG")
+          EOF
+
+      - name: Add Android platform
+        run: npx cap add android
+
+      - name: Generate app icons
+        run: npx capacitor-assets generate --android --iconBackgroundColor '#080c13'
+
+      - name: Sync Capacitor
+        run: npx cap sync android
+
+      - name: Build Debug APK
+        working-directory: android
+        run: ./gradlew assembleDebug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DfinAncE-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
